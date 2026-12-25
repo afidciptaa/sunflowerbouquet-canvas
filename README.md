@@ -13,7 +13,7 @@ Animasi buket bunga matahari interaktif berbasis HTML5 Canvas dengan pembungkus 
 
 Tidak perlu instalasi atau build step apa pun:
 
-1. Buka file `index.html` langsung di browser (klik dua kali di File Explorer), atau
+1. Buka file `sunflower-boquet-canvas.html` langsung di browser (klik dua kali di File Explorer), atau
 2. Jalankan melalui terminal:
    ```powershell
    start .\index.html
