@@ -18,6 +18,7 @@ Tidak perlu instalasi atau build step apa pun:
    ```powershell
    start .\index.html
    ```
+3. atau jalankan  https://afidciptaa.github.io/sunflowerbouquet-canvas/
 
 ## Teknologi
 
