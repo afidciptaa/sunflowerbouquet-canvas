@@ -1,0 +1,831 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Buket Bunga Matahari</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    html,
+    body {
+      width: 100%;
+      height: 100%;
+      background-color: #030303;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: system-ui, -apple-system, sans-serif;
+      user-select: none;
+    }
+
+    canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: pointer;
+    }
+
+    .hint {
+      position: fixed;
+      bottom: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      color: rgba(235, 200, 140, 0.45);
+      font-size: 12px;
+      letter-spacing: 0.08em;
+      pointer-events: none;
+      transition: opacity 0.8s ease;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="scene"></canvas>
+  <div class="hint" id="hint">Klik di mana saja untuk memutar ulang animasi</div>
+
+  <script>
+    const canvas = document.getElementById('scene');
+    const ctx = canvas.getContext('2d');
+    const hint = document.getElementById('hint');
+
+    let width = 0;
+    let height = 0;
+    let dpr = 1;
+    let startTime = performance.now();
+    let newspaperPattern = null;
+
+    function mulberry32(seed) {
+      return function () {
+        let t = (seed += 0x6d2b79f5);
+        t = Math.imul(t ^ (t >>> 15), t | 1);
+        t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+        return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+      };
+    }
+
+    const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+    const easeOutCubic = (t) => 1 - Math.pow(1 - clamp(t, 0, 1), 3);
+    const easeOutBack = (t) => {
+      const x = clamp(t, 0, 1);
+      const c1 = 1.70158;
+      const c3 = c1 + 1;
+      return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2);
+    };
+
+    function createNewspaperTexture() {
+      const off = document.createElement('canvas');
+      off.width = 480;
+      off.height = 560;
+      const octx = off.getContext('2d');
+
+      const grad = octx.createLinearGradient(0, 0, 480, 560);
+      grad.addColorStop(0, '#d8c8ad');
+      grad.addColorStop(0.45, '#c6b18f');
+      grad.addColorStop(1, '#a68d6b');
+      octx.fillStyle = grad;
+      octx.fillRect(0, 0, 480, 560);
+
+      const rand = mulberry32(101);
+
+      for (let i = 0; i < 28; i++) {
+        const bx = rand() * 480;
+        const by = rand() * 560;
+        const br = 30 + rand() * 80;
+        const bg = octx.createRadialGradient(bx, by, 0, bx, by, br);
+        bg.addColorStop(0, `rgba(110, 82, 48, ${0.04 + rand() * 0.06})`);
+        bg.addColorStop(1, 'rgba(110, 82, 48, 0)');
+        octx.fillStyle = bg;
+        octx.beginPath();
+        octx.arc(bx, by, br, 0, Math.PI * 2);
+        octx.fill();
+      }
+
+      for (let i = 0; i < 4500; i++) {
+        const x = rand() * 480;
+        const y = rand() * 560;
+        const a = rand() * 0.1;
+        octx.fillStyle = rand() > 0.45 ? `rgba(55,38,20,${a})` : `rgba(255,248,232,${a * 0.8})`;
+        octx.fillRect(x, y, 1 + rand() * 1.5, 1 + rand() * 1.5);
+      }
+
+      const cols = [16, 132, 248, 364];
+      const colW = 100;
+      const titles = ['MORNING CHRONICLE', 'BOTANICAL TIMES', 'DAILY HERALD', 'GARDEN GAZETTE'];
+
+      cols.forEach((cx, ci) => {
+        let y = 18;
+        octx.fillStyle = 'rgba(38, 28, 18, 0.5)';
+        octx.fillRect(cx, y, colW, 1.5);
+        y += 8;
+
+        octx.fillStyle = 'rgba(32, 22, 14, 0.72)';
+        octx.font = 'bold 11px Georgia, "Times New Roman", serif';
+        octx.fillText(titles[ci % titles.length].slice(0, 13), cx, y + 8);
+        y += 16;
+
+        while (y < 542) {
+          if (rand() > 0.91 && y < 500) {
+            y += 4;
+            octx.fillStyle = 'rgba(36, 26, 16, 0.65)';
+            octx.fillRect(cx, y, colW * (0.55 + rand() * 0.4), 3.6);
+            octx.fillRect(cx, y + 5.5, colW * (0.4 + rand() * 0.45), 3.6);
+            y += 14;
+            continue;
+          }
+
+          let wx = cx;
+          const lineEnd = cx + colW * (0.82 + rand() * 0.18);
+          while (wx < lineEnd) {
+            const wordW = 4 + rand() * 14;
+            if (wx + wordW > lineEnd) break;
+            octx.fillStyle = `rgba(38, 28, 18, ${0.32 + rand() * 0.34})`;
+            octx.fillRect(wx, y, wordW, 1.9);
+            wx += wordW + 2 + rand() * 2.2;
+          }
+          y += 4.6 + (rand() > 0.88 ? 4 : 0);
+        }
+      });
+
+      octx.strokeStyle = 'rgba(42, 30, 18, 0.28)';
+      octx.lineWidth = 0.9;
+      [124, 240, 356].forEach((lx) => {
+        octx.beginPath();
+        octx.moveTo(lx, 14);
+        octx.lineTo(lx, 548);
+        octx.stroke();
+      });
+
+      return off;
+    }
+
+    const newspaperCanvas = createNewspaperTexture();
+
+    const sunflowers = [
+      { x: 12, y: -358, r: 34, tilt: -0.05, delay: 1.55, depth: 0.72, seed: 11 },
+      { x: -112, y: -275, r: 38, tilt: -0.35, delay: 1.65, depth: 0.74, seed: 22 },
+      { x: 108, y: -285, r: 42, tilt: 0.28, delay: 1.72, depth: 0.78, seed: 33 },
+      { x: -58, y: -305, r: 52, tilt: -0.14, delay: 1.82, depth: 0.88, seed: 44 },
+      { x: 52, y: -260, r: 48, tilt: 0.16, delay: 1.92, depth: 0.86, seed: 55 },
+      { x: 124, y: -210, r: 46, tilt: 0.36, delay: 2.02, depth: 0.85, seed: 66 },
+      { x: -12, y: -212, r: 62, tilt: 0.04, delay: 2.12, depth: 1.0, seed: 77 },
+      { x: 64, y: -162, r: 44, tilt: 0.24, delay: 2.22, depth: 0.94, seed: 88 },
+    ].sort((a, b) => a.depth - b.depth);
+
+    const babysBreath = [
+      { bx: 28, by: -220, tx: 145, ty: -338, delay: 1.75, seed: 201 },
+      { bx: -20, by: -230, tx: -95, ty: -348, delay: 1.85, seed: 202 },
+      { bx: 48, by: -180, tx: 168, ty: -245, delay: 1.95, seed: 203 },
+      { bx: -45, by: -180, tx: -135, ty: -220, delay: 2.05, seed: 204 },
+    ];
+
+    const smokePuffs = Array.from({ length: 14 }, (_, i) => {
+      const r = mulberry32(300 + i);
+      return {
+        angle: r() * Math.PI * 2,
+        dist: 40 + r() * 170,
+        radius: 90 + r() * 130,
+        speed: (0.12 + r() * 0.2) * (r() > 0.5 ? 1 : -1),
+        phase: r() * Math.PI * 2,
+        alpha: 0.045 + r() * 0.055,
+      };
+    });
+
+    const sparkles = Array.from({ length: 24 }, (_, i) => {
+      const r = mulberry32(400 + i);
+      return {
+        x: (r() - 0.5) * 340,
+        y: -40 - r() * 360,
+        size: 3 + r() * 7,
+        period: 1.8 + r() * 2.5,
+        phase: r() * 5,
+      };
+    });
+
+    const fallingPetals = Array.from({ length: 12 }, (_, i) => {
+      const r = mulberry32(500 + i);
+      return {
+        x0: (r() - 0.5) * 280,
+        y0: -140 - r() * 220,
+        vy: 28 + r() * 26,
+        swayAmp: 14 + r() * 22,
+        swayFreq: 1.1 + r() * 1.3,
+        rotSpeed: (r() - 0.5) * 2.6,
+        size: 8 + r() * 7,
+        delay: r() * 8,
+        life: 5 + r() * 4,
+      };
+    });
+
+    function resize() {
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
+      width = window.innerWidth;
+      height = window.innerHeight;
+      canvas.width = Math.floor(width * dpr);
+      canvas.height = Math.floor(height * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      if (!newspaperPattern) {
+        newspaperPattern = ctx.createPattern(newspaperCanvas, 'repeat');
+      }
+    }
+
+    window.addEventListener('resize', resize);
+    resize();
+
+    canvas.addEventListener('click', () => {
+      startTime = performance.now();
+      hint.style.opacity = '0';
+    });
+
+    setTimeout(() => {
+      hint.style.opacity = '0';
+    }, 5500);
+
+    function drawSmokeAura(elapsed) {
+      const auraFade = easeOutCubic((elapsed - 0.5) / 1.8);
+      if (auraFade <= 0) return;
+
+      ctx.save();
+      ctx.translate(0, -190);
+
+      for (const p of smokePuffs) {
+        const a = p.angle + elapsed * p.speed * 0.45;
+        const px = Math.cos(a) * p.dist + Math.sin(elapsed * 0.5 + p.phase) * 18;
+        const py = Math.sin(a) * p.dist * 1.15 + Math.cos(elapsed * 0.4 + p.phase) * 14;
+        const r = p.radius * (0.92 + 0.08 * Math.sin(elapsed * 0.8 + p.phase));
+
+        const g = ctx.createRadialGradient(px, py, 0, px, py, r);
+        const alpha = p.alpha * auraFade;
+        g.addColorStop(0, `rgba(215, 148, 52, ${alpha})`);
+        g.addColorStop(0.45, `rgba(145, 92, 32, ${alpha * 0.55})`);
+        g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(px, py, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    function drawPetalLayer(r, rand, opts) {
+      for (let i = 0; i < opts.count; i++) {
+        const angle = ((i + opts.offset) / opts.count) * Math.PI * 2 + (rand() - 0.5) * opts.jitter;
+        const len = r * (opts.baseLen + rand() * opts.lenVar);
+        const wid = r * opts.widthRatio;
+
+        ctx.save();
+        ctx.rotate(angle);
+        const pg = ctx.createLinearGradient(r * opts.startRatio, 0, len, 0);
+        pg.addColorStop(0, opts.c0);
+        pg.addColorStop(0.5, opts.c1);
+        pg.addColorStop(1, opts.c2);
+
+        ctx.fillStyle = pg;
+        ctx.beginPath();
+        ctx.moveTo(r * opts.startRatio, 0);
+        ctx.quadraticCurveTo(r * 0.65, -wid, len, 0);
+        ctx.quadraticCurveTo(r * 0.65, wid, r * opts.startRatio, 0);
+        ctx.fill();
+
+        if (opts.vein) {
+          ctx.strokeStyle = 'rgba(180, 95, 10, 0.32)';
+          ctx.lineWidth = 0.8;
+          ctx.beginPath();
+          ctx.moveTo(r * 0.38, 0);
+          ctx.lineTo(len * 0.86, 0);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+    }
+
+    function drawSunflower(sf, elapsed, sway) {
+      const localT = (elapsed - sf.delay) / 0.55;
+      if (localT <= 0) return;
+
+      const scale = easeOutBack(localT);
+      const rand = mulberry32(sf.seed);
+      const r = sf.r;
+
+      ctx.save();
+      ctx.translate(sf.x + sway * (Math.abs(sf.y) / 300), sf.y);
+      ctx.rotate(sf.tilt + sway * 0.0018);
+      ctx.scale(scale, scale * (1 - Math.abs(sf.tilt) * 0.25));
+
+      drawPetalLayer(r, rand, {
+        count: 24,
+        offset: 0,
+        jitter: 0.06,
+        baseLen: 0.92,
+        lenVar: 0.18,
+        widthRatio: 0.18,
+        startRatio: 0.32,
+        c0: '#9c4c08',
+        c1: '#d98212',
+        c2: '#f4b428',
+        vein: false,
+      });
+
+      drawPetalLayer(r, rand, {
+        count: 22,
+        offset: 0.5,
+        jitter: 0.05,
+        baseLen: 0.86,
+        lenVar: 0.15,
+        widthRatio: 0.16,
+        startRatio: 0.34,
+        c0: '#c76c0a',
+        c1: '#f2a918',
+        c2: '#ffd952',
+        vein: true,
+      });
+
+      const discR = r * 0.42;
+      const dg = ctx.createRadialGradient(-discR * 0.15, -discR * 0.15, 2, 0, 0, discR);
+      dg.addColorStop(0, '#3e2312');
+      dg.addColorStop(0.65, '#291509');
+      dg.addColorStop(1, '#1a0c04');
+      ctx.fillStyle = dg;
+      ctx.beginPath();
+      ctx.arc(0, 0, discR, 0, Math.PI * 2);
+      ctx.fill();
+
+      const dotCount = 65;
+      const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+      for (let i = 0; i < dotCount; i++) {
+        const dist = discR * 0.92 * Math.sqrt(i / dotCount);
+        const theta = i * goldenAngle;
+        const isRing = dist > discR * 0.62;
+        ctx.fillStyle = isRing ? 'rgba(218, 152, 42, 0.85)' : 'rgba(110, 68, 28, 0.65)';
+        ctx.beginPath();
+        ctx.arc(Math.cos(theta) * dist, Math.sin(theta) * dist, isRing ? 1.7 : 1.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      if (sf.depth < 0.9) {
+        ctx.fillStyle = `rgba(10, 6, 2, ${(1 - sf.depth) * 0.75})`;
+        ctx.beginPath();
+        ctx.arc(0, 0, r * 1.05, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      ctx.restore();
+    }
+
+    function drawStemsAndLeaves(elapsed, sway) {
+      const stemProgress = easeOutCubic((elapsed - 0.75) / 1.0);
+      if (stemProgress <= 0) return;
+
+      ctx.save();
+      for (const sf of sunflowers) {
+        const endX = sf.x + sway * (Math.abs(sf.y) / 300);
+        const curX = endX * stemProgress;
+        const curY = sf.y * stemProgress;
+
+        ctx.strokeStyle = sf.depth < 0.85 ? '#2c401d' : '#4a6b31';
+        ctx.lineWidth = sf.depth < 0.85 ? 4.5 : 6;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(0, 12);
+        ctx.quadraticCurveTo(curX * 0.35, curY * 0.55, curX, curY);
+        ctx.stroke();
+
+        if (stemProgress > 0.55) {
+          const leafScale = easeOutCubic((stemProgress - 0.55) / 0.45);
+          ctx.save();
+          ctx.translate(curX * 0.58, curY * 0.58);
+          ctx.rotate(sf.x > 0 ? 0.55 : -0.55);
+          ctx.scale(leafScale, leafScale);
+          ctx.fillStyle = '#3b5725';
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.quadraticCurveTo(18, -14, 34, 0);
+          ctx.quadraticCurveTo(18, 14, 0, 0);
+          ctx.fill();
+          ctx.restore();
+        }
+      }
+
+      for (const bb of babysBreath) {
+        const bp = easeOutCubic((elapsed - bb.delay) / 0.65);
+        if (bp <= 0) continue;
+
+        const rand = mulberry32(bb.seed);
+        const tx = bb.tx + sway * 1.1;
+        const ty = bb.ty;
+
+        ctx.strokeStyle = 'rgba(110, 138, 84, 0.75)';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(bb.bx, bb.by);
+        ctx.quadraticCurveTo(
+          (bb.bx + tx) * 0.5,
+          (bb.by + ty) * 0.5 - 20,
+          bb.bx + (tx - bb.bx) * bp,
+          bb.by + (ty - bb.by) * bp
+        );
+        ctx.stroke();
+
+        if (bp > 0.45) {
+          const bloomAlpha = easeOutCubic((bp - 0.45) / 0.55);
+          for (let i = 0; i < 9; i++) {
+            const frac = 0.45 + (i / 9) * 0.55;
+            const fx = bb.bx + (tx - bb.bx) * frac + (rand() - 0.5) * 34;
+            const fy = bb.by + (ty - bb.by) * frac + (rand() - 0.5) * 28;
+            ctx.fillStyle = `rgba(255, 250, 240, ${0.85 * bloomAlpha})`;
+            ctx.beginPath();
+            ctx.arc(fx, fy, 2.2 + rand() * 1.5, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      }
+      ctx.restore();
+    }
+
+    function drawConePleats(pleatAngles, length, isBottom = false) {
+      const dir = isBottom ? 1 : -1;
+      for (let i = 0; i < pleatAngles.length; i++) {
+        const a = pleatAngles[i];
+        const nextA = pleatAngles[i + 1] ?? (a + 0.08);
+        const x1 = Math.sin(a) * length;
+        const y1 = 12 + dir * Math.cos(a) * length;
+        const x2 = Math.sin(nextA) * length;
+        const y2 = 12 + dir * Math.cos(nextA) * length;
+
+        const g = ctx.createLinearGradient(x1, y1, x2, y2);
+        if (i % 2 === 0) {
+          g.addColorStop(0, 'rgba(18, 12, 7, 0.42)');
+          g.addColorStop(0.5, 'rgba(18, 12, 7, 0.14)');
+          g.addColorStop(1, 'rgba(255, 244, 222, 0.12)');
+        } else {
+          g.addColorStop(0, 'rgba(255, 244, 222, 0.14)');
+          g.addColorStop(0.6, 'rgba(30, 20, 12, 0.08)');
+          g.addColorStop(1, 'rgba(18, 12, 7, 0.36)');
+        }
+
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.moveTo(0, 12);
+        ctx.lineTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.strokeStyle = i % 2 === 0 ? 'rgba(20, 14, 8, 0.32)' : 'rgba(245, 232, 206, 0.18)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(Math.sin(a) * 4, 12 + dir * Math.cos(a) * 4);
+        ctx.lineTo(Math.sin(a) * (length * 0.72), 12 + dir * Math.cos(a) * (length * 0.72));
+        ctx.stroke();
+      }
+    }
+
+    function fillPaperFlap(bounds, rotationDeg, scale, shadeGrad, pleats, pleatLen, isBottom = false) {
+      ctx.save();
+      ctx.clip();
+
+      if (newspaperPattern) {
+        if (newspaperPattern.setTransform) {
+          newspaperPattern.setTransform(new DOMMatrix().rotate(rotationDeg).scale(scale));
+        }
+        ctx.fillStyle = newspaperPattern;
+      } else {
+        ctx.fillStyle = '#bfa988';
+      }
+      ctx.fillRect(bounds.x, bounds.y, bounds.w, bounds.h);
+
+      ctx.fillStyle = shadeGrad;
+      ctx.fillRect(bounds.x, bounds.y, bounds.w, bounds.h);
+
+      drawConePleats(pleats, pleatLen, isBottom);
+      ctx.restore();
+    }
+
+    function drawConeBack(elapsed) {
+      const p = easeOutCubic(elapsed / 1.1);
+      if (p <= 0) return;
+
+      const rand = mulberry32(701);
+      ctx.save();
+      ctx.scale(0.35 + 0.65 * p, p);
+      ctx.globalAlpha = p;
+
+      ctx.beginPath();
+      ctx.moveTo(-22, 25);
+      ctx.lineTo(-150, -258);
+      for (let i = 0; i <= 36; i++) {
+        const t = i / 36;
+        const x = -150 + t * 300;
+        const y = -258 - Math.sin(t * Math.PI) * 30 + (rand() - 0.5) * 9;
+        ctx.lineTo(x, y);
+      }
+      ctx.lineTo(22, 25);
+      ctx.closePath();
+
+      ctx.save();
+      ctx.clip();
+      ctx.fillStyle = '#5c4a35';
+      ctx.fillRect(-170, -310, 340, 350);
+
+      if (newspaperPattern) {
+        if (newspaperPattern.setTransform) {
+          newspaperPattern.setTransform(new DOMMatrix().rotate(-8).scale(0.75));
+        }
+        ctx.globalAlpha = p * 0.65;
+        ctx.fillStyle = newspaperPattern;
+        ctx.fillRect(-170, -310, 340, 350);
+      }
+
+      ctx.globalAlpha = p;
+      const ig = ctx.createLinearGradient(0, -295, 0, 25);
+      ig.addColorStop(0, 'rgba(20, 14, 8, 0.3)');
+      ig.addColorStop(0.65, 'rgba(14, 9, 5, 0.65)');
+      ig.addColorStop(1, 'rgba(8, 5, 3, 0.92)');
+      ctx.fillStyle = ig;
+      ctx.fillRect(-170, -310, 340, 350);
+
+      drawConePleats([-0.46, -0.32, -0.18, -0.05, 0.09, 0.23, 0.36, 0.48], 320, false);
+      ctx.restore();
+
+      ctx.strokeStyle = 'rgba(232, 214, 184, 0.28)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function drawConeFront(elapsed) {
+      const p = easeOutCubic(elapsed / 1.1);
+      if (p <= 0) return;
+
+      const randL = mulberry32(702);
+      const randR = mulberry32(703);
+      const randB = mulberry32(704);
+
+      ctx.save();
+      ctx.scale(0.35 + 0.65 * p, p);
+      ctx.globalAlpha = p;
+
+      ctx.beginPath();
+      ctx.moveTo(-17, 14);
+      ctx.lineTo(-148, -212);
+      for (let i = 0; i <= 22; i++) {
+        const t = i / 22;
+        const x = -148 + t * 158;
+        const y = -212 + t * 70 + (randL() - 0.5) * 7 - Math.sin(t * Math.PI) * 10;
+        ctx.lineTo(x, y);
+      }
+      ctx.lineTo(15, 14);
+      ctx.closePath();
+
+      const lg = ctx.createLinearGradient(-145, -180, 15, 14);
+      lg.addColorStop(0, 'rgba(255, 245, 224, 0.14)');
+      lg.addColorStop(0.55, 'rgba(72, 52, 32, 0.22)');
+      lg.addColorStop(1, 'rgba(20, 14, 8, 0.62)');
+      fillPaperFlap(
+        { x: -165, y: -240, w: 200, h: 270 },
+        -20,
+        0.72,
+        lg,
+        [-0.54, -0.41, -0.28, -0.16, -0.04, 0.06],
+        255
+      );
+      ctx.strokeStyle = 'rgba(242, 228, 202, 0.35)';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      ctx.save();
+      ctx.strokeStyle = 'rgba(10, 6, 3, 0.55)';
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.moveTo(-10, 12);
+      ctx.lineTo(24, -108);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.beginPath();
+      ctx.moveTo(-10, 14);
+      ctx.lineTo(138, -162);
+      for (let i = 0; i <= 20; i++) {
+        const t = i / 20;
+        const x = 138 - t * 116;
+        const y = -162 + t * 56 + (randR() - 0.5) * 6.5;
+        ctx.lineTo(x, y);
+      }
+      ctx.lineTo(-14, 14);
+      ctx.closePath();
+
+      const rg = ctx.createLinearGradient(135, -150, -14, 14);
+      rg.addColorStop(0, 'rgba(255, 240, 215, 0.14)');
+      rg.addColorStop(0.55, 'rgba(68, 48, 30, 0.28)');
+      rg.addColorStop(1, 'rgba(18, 12, 7, 0.7)');
+      fillPaperFlap(
+        { x: -30, y: -190, w: 185, h: 220 },
+        22,
+        0.72,
+        rg,
+        [0.1, 0.22, 0.34, 0.46, 0.58, 0.7],
+        235
+      );
+      ctx.strokeStyle = 'rgba(238, 222, 194, 0.32)';
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(-17, 10);
+      ctx.lineTo(-32, 98);
+      for (let i = 0; i <= 14; i++) {
+        const t = i / 14;
+        const x = -32 + t * 64;
+        const y = 98 + (randB() - 0.5) * 6;
+        ctx.lineTo(x, y);
+      }
+      ctx.lineTo(17, 10);
+      ctx.closePath();
+
+      const bg = ctx.createLinearGradient(-30, 50, 30, 50);
+      bg.addColorStop(0, 'rgba(20, 14, 8, 0.62)');
+      bg.addColorStop(0.45, 'rgba(255, 245, 220, 0.1)');
+      bg.addColorStop(1, 'rgba(12, 8, 4, 0.72)');
+      fillPaperFlap(
+        { x: -40, y: 8, w: 80, h: 100 },
+        6,
+        0.68,
+        bg,
+        [-0.3, -0.16, -0.02, 0.12, 0.26],
+        98,
+        true
+      );
+      ctx.strokeStyle = 'rgba(220, 200, 168, 0.24)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      ctx.restore();
+    }
+
+    function drawTwineBow(elapsed) {
+      const p = easeOutBack((elapsed - 2.1) / 0.55);
+      if (p <= 0) return;
+
+      ctx.save();
+      ctx.translate(0, 12);
+      ctx.scale(p, p);
+
+      ctx.strokeStyle = '#c9b28c';
+      ctx.lineCap = 'round';
+
+      for (let i = -2; i <= 2; i++) {
+        ctx.lineWidth = 3.2;
+        ctx.beginPath();
+        ctx.moveTo(-19, i * 3.5 - 2);
+        ctx.quadraticCurveTo(0, i * 3.5 + 4, 19, i * 3.5 - 2);
+        ctx.stroke();
+      }
+
+      ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.moveTo(0, 2);
+      ctx.bezierCurveTo(-32, -20, -38, 14, -4, 6);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(0, 2);
+      ctx.bezierCurveTo(32, -20, 38, 14, 4, 6);
+      ctx.stroke();
+
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(-2, 4);
+      ctx.quadraticCurveTo(-18, 34, -24, 62);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(2, 4);
+      ctx.quadraticCurveTo(18, 36, 22, 66);
+      ctx.stroke();
+
+      ctx.fillStyle = '#d8c29d';
+      ctx.beginPath();
+      ctx.arc(0, 3, 5, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+    }
+
+    function drawSparkles(elapsed) {
+      const fadeIn = easeOutCubic((elapsed - 2.0) / 1.0);
+      if (fadeIn <= 0) return;
+
+      for (const s of sparkles) {
+        const wave = Math.sin((elapsed + s.phase) * ((Math.PI * 2) / s.period));
+        const alpha = Math.max(0, wave) * 0.9 * fadeIn;
+        if (alpha <= 0.02) continue;
+
+        const sz = s.size * (0.6 + 0.4 * wave);
+        ctx.save();
+        ctx.translate(s.x, s.y);
+        ctx.fillStyle = `rgba(255, 250, 225, ${alpha})`;
+        ctx.beginPath();
+        ctx.moveTo(0, -sz);
+        ctx.quadraticCurveTo(0, 0, sz, 0);
+        ctx.quadraticCurveTo(0, 0, 0, sz);
+        ctx.quadraticCurveTo(0, 0, -sz, 0);
+        ctx.quadraticCurveTo(0, 0, 0, -sz);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    function drawFallingPetals(elapsed) {
+      if (elapsed < 2.4) return;
+
+      for (const fp of fallingPetals) {
+        const t = elapsed - 2.4 - fp.delay;
+        if (t < 0) continue;
+
+        const cycle = t % fp.life;
+        const progress = cycle / fp.life;
+        const alpha =
+          progress < 0.15
+            ? progress / 0.15
+            : progress > 0.75
+            ? (1 - progress) / 0.25
+            : 1;
+
+        const px = fp.x0 + Math.sin(cycle * fp.swayFreq) * fp.swayAmp;
+        const py = fp.y0 + cycle * fp.vy;
+
+        ctx.save();
+        ctx.translate(px, py);
+        ctx.rotate(cycle * fp.rotSpeed);
+        ctx.scale(1, 0.55 + 0.45 * Math.cos(cycle * 2.2));
+        ctx.globalAlpha = alpha * 0.85;
+
+        const pg = ctx.createLinearGradient(-fp.size, 0, fp.size, 0);
+        pg.addColorStop(0, '#c7700c');
+        pg.addColorStop(1, '#ffd24a');
+        ctx.fillStyle = pg;
+
+        ctx.beginPath();
+        ctx.moveTo(-fp.size, 0);
+        ctx.quadraticCurveTo(0, -fp.size * 0.48, fp.size, 0);
+        ctx.quadraticCurveTo(0, fp.size * 0.48, -fp.size, 0);
+        ctx.fill();
+
+        ctx.restore();
+      }
+    }
+
+    function render(now) {
+      const elapsed = (now - startTime) / 1000;
+
+      ctx.clearRect(0, 0, width, height);
+      ctx.fillStyle = '#030303';
+      ctx.fillRect(0, 0, width, height);
+
+      const scale = Math.min(width / 540, height / 640, 1.15);
+      const cx = width * 0.5;
+      const cy = height * 0.73;
+
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.scale(scale, scale);
+      drawSmokeAura(elapsed);
+      ctx.restore();
+
+      const sway = Math.sin(elapsed * 1.15) * 4.5;
+
+      ctx.save();
+      ctx.translate(cx - 28 * scale, cy);
+      ctx.scale(scale, scale);
+      ctx.rotate(0.14 + Math.sin(elapsed * 0.85) * 0.012);
+
+      drawConeBack(elapsed);
+      drawStemsAndLeaves(elapsed, sway);
+
+      for (const sf of sunflowers) {
+        drawSunflower(sf, elapsed, sway);
+      }
+
+      drawConeFront(elapsed);
+      drawTwineBow(elapsed);
+      ctx.restore();
+
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.scale(scale, scale);
+      drawSparkles(elapsed);
+      drawFallingPetals(elapsed);
+      ctx.restore();
+
+      requestAnimationFrame(render);
+    }
+
+    requestAnimationFrame(render);
+  </script>
+</body>
+</html>
